@@ -19,6 +19,7 @@ import (
 	"github.com/grafana/grafana/pkg/infra/remotecache"
 	"github.com/grafana/grafana/pkg/models"
 	"github.com/grafana/grafana/pkg/plugins/backendplugin/pluginextensionv2"
+	"github.com/grafana/grafana/pkg/services/apiserver/endpoints/request"
 	"github.com/grafana/grafana/pkg/services/featuremgmt"
 	"github.com/grafana/grafana/pkg/setting"
 	"github.com/grafana/grafana/pkg/util"
@@ -40,6 +41,7 @@ type RenderingService struct {
 	rendererCallbackURL string
 
 	perRequestRenderKeyProvider renderKeyProvider
+	namespacer                  request.NamespaceMapper
 	Cfg                         *setting.Cfg
 	features                    featuremgmt.FeatureToggles
 	RemoteCacheService          *remotecache.RemoteCache
@@ -103,18 +105,22 @@ func ProvideService(cfg *setting.Cfg, features featuremgmt.FeatureToggles, remot
 		domain = "localhost"
 	}
 
+	namespacer := request.GetNamespaceMapper(cfg)
+
 	var renderKeyProvider renderKeyProvider
 	if features.IsEnabledGlobally(featuremgmt.FlagRenderAuthJWT) {
 		renderKeyProvider = &jwtRenderKeyProvider{
-			log:       logger,
-			authToken: []byte(cfg.RendererAuthToken),
-			keyExpiry: cfg.RendererRenderKeyLifeTime,
+			log:        logger,
+			authToken:  []byte(cfg.RendererAuthToken),
+			keyExpiry:  cfg.RendererRenderKeyLifeTime,
+			namespacer: namespacer,
 		}
 	} else {
 		renderKeyProvider = &perRequestRenderKeyProvider{
-			cache:     remoteCache,
-			log:       logger,
-			keyExpiry: cfg.RendererRenderKeyLifeTime,
+			cache:      remoteCache,
+			log:        logger,
+			keyExpiry:  cfg.RendererRenderKeyLifeTime,
+			namespacer: namespacer,
 		}
 	}
 
@@ -122,6 +128,7 @@ func ProvideService(cfg *setting.Cfg, features featuremgmt.FeatureToggles, remot
 
 	s := &RenderingService{
 		perRequestRenderKeyProvider: renderKeyProvider,
+		namespacer:                  namespacer,
 		capabilities: []Capability{
 			{
 				name:             FullHeightImages,
