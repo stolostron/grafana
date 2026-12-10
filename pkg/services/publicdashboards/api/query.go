@@ -14,9 +14,6 @@ import (
 	"github.com/grafana/grafana/pkg/web"
 )
 
-// maxQueryBodySize caps the size of a public dashboard query request body.
-const maxQueryBodySize = 10 * 1024 // 10 KiB
-
 // swagger:route GET /public/dashboards/{accessToken} dashboards dashboard_public viewPublicDashboard
 //
 //	Get public dashboard for view
@@ -58,6 +55,11 @@ func (api *Api) QueryPublicDashboard(c *contextmodel.ReqContext) response.Respon
 	accessToken := web.Params(c.Req)[":accessToken"]
 	if !validation.IsValidAccessToken(accessToken) {
 		return response.Err(ErrInvalidAccessToken.Errorf("QueryPublicDashboard: invalid access token"))
+	}
+
+	_, err := api.PublicDashboardService.FindByAccessToken(c.Req.Context(), accessToken)
+	if err != nil {
+		return response.Err(err)
 	}
 
 	c.Req.Body = http.MaxBytesReader(c.Resp, c.Req.Body, maxQueryBodySize)

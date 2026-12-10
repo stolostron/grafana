@@ -12321,9 +12321,10 @@
         "type": "object"
       },
       "URL": {
-        "description": "The general form represented is:\n\n[scheme:][//[userinfo@]host][/]path[?query][#fragment]\n\nURLs that do not start with a slash after the scheme are interpreted as:\n\nscheme:opaque[?query][#fragment]\n\nThe Host field contains the host and port subcomponents of the URL.\nWhen the port is present, it is separated from the host with a colon.\nWhen the host is an IPv6 address, it must be enclosed in square brackets:\n\"[fe80::1]:80\". The [net.JoinHostPort] function combines a host and port\ninto a string suitable for the Host field, adding square brackets to\nthe host when necessary.\n\nNote that the Path field is stored in decoded form: /%47%6f%2f becomes /Go/.\nA consequence is that it is impossible to tell which slashes in the Path were\nslashes in the raw URL and which were %2f. This distinction is rarely important,\nbut when it is, the code should use the [URL.EscapedPath] method, which preserves\nthe original encoding of Path.\n\nThe RawPath field is an optional field which is only set when the default\nencoding of Path is different from the escaped path. See the EscapedPath method\nfor more details.\n\nURL's String method uses the EscapedPath method to obtain the path.",
+        "description": "The general form represented is:\n\n[scheme:][//[userinfo@]host][/]path[?query][#fragment]\n\nURLs that do not start with a slash after the scheme are interpreted as:\n\nscheme:opaque[?query][#fragment]\n\nThe Host field contains the host and port subcomponents of the URL.\nWhen the port is present, it is separated from the host with a colon.\nWhen the host is an IPv6 address, it must be enclosed in square brackets:\n\"[fe80::1]:80\". The [net.JoinHostPort] function combines a host and port\ninto a string suitable for the Host field, adding square brackets to\nthe host when necessary.\n\nNote that the Path field is stored in decoded form: /%47%6f%2f becomes /Go/.\nA consequence is that it is impossible to tell which slashes in the Path were\nslashes in the raw URL and which were %2f. This distinction is rarely important,\nbut when it is, the code should use the [URL.EscapedPath] method, which preserves\nthe original encoding of Path. The Fragment field is also stored in decoded form,\nuse [URL.EscapedFragment] to retrieve the original encoding.\n\nThe [URL.String] method uses the [URL.EscapedPath] method to obtain the path.",
         "properties": {
           "ForceQuery": {
+            "description": "ForceQuery indicates whether the original URL contained a query ('?') character.\nWhen set, the String method will include a trailing '?', even when RawQuery is empty.",
             "type": "boolean"
           },
           "Fragment": {
@@ -12333,6 +12334,7 @@
             "type": "string"
           },
           "OmitHost": {
+            "description": "OmitHost indicates the URL has an empty host (authority).\nWhen set, the String method will not include the host when it is empty.",
             "type": "boolean"
           },
           "Opaque": {
@@ -12342,12 +12344,15 @@
             "type": "string"
           },
           "RawFragment": {
+            "description": "RawFragment is an optional field containing an encoded fragment hint.\nSee the EscapedFragment method for more details.\n\nIn general, code should call EscapedFragment instead of reading RawFragment.",
             "type": "string"
           },
           "RawPath": {
+            "description": "RawPath is an optional field containing an encoded path hint.\nSee the EscapedPath method for more details.\n\nIn general, code should call EscapedPath instead of reading RawPath.",
             "type": "string"
           },
           "RawQuery": {
+            "description": "RawQuery contains the encoded query values, without the initial '?'.\nUse URL.Query to decode the query.",
             "type": "string"
           },
           "Scheme": {
@@ -16014,6 +16019,7 @@
           },
           {
             "description": "Use this to filter organization annotations. Organization annotations are annotations from an annotation data source that are not connected specifically to a dashboard or panel. You can filter by multiple tags.",
+            "explode": true,
             "in": "query",
             "name": "tags",
             "schema": {
@@ -16021,7 +16027,8 @@
                 "type": "string"
               },
               "type": "array"
-            }
+            },
+            "style": "form"
           },
           {
             "description": "Return alerts or user created annotations",
@@ -18461,6 +18468,7 @@
           },
           {
             "description": "Source datasource UID filter to be applied to correlations",
+            "explode": true,
             "in": "query",
             "name": "sourceUID",
             "schema": {
@@ -18468,7 +18476,8 @@
                 "type": "string"
               },
               "type": "array"
-            }
+            },
+            "style": "form"
           }
         ],
         "responses": {
@@ -22613,6 +22622,7 @@
         "parameters": [
           {
             "description": "List of data source UIDs to search for",
+            "explode": true,
             "in": "query",
             "name": "datasourceUid",
             "schema": {
@@ -22620,7 +22630,8 @@
                 "type": "string"
               },
               "type": "array"
-            }
+            },
+            "style": "form"
           },
           {
             "description": "Text inside query or comments that is searched for",
@@ -23788,6 +23799,7 @@
           },
           {
             "description": "List of tags to search for",
+            "explode": true,
             "in": "query",
             "name": "tag",
             "schema": {
@@ -23795,7 +23807,8 @@
                 "type": "string"
               },
               "type": "array"
-            }
+            },
+            "style": "form"
           },
           {
             "description": "Type to search for, dash-folder or dash-db",

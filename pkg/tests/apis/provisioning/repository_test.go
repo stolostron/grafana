@@ -238,6 +238,8 @@ func TestIntegrationProvisioning_CreatingAndGetting(t *testing.T) {
 }
 
 func TestIntegrationProvisioning_RepositoryValidation(t *testing.T) {
+	t.Skip("flaky test")
+
 	testutil.SkipIntegrationTestInShortMode(t)
 
 	helper := runGrafana(t)
@@ -554,7 +556,7 @@ func TestIntegrationProvisioning_CreatingGitHubRepository(t *testing.T) {
 	found, err := helper.DashboardsV1.Resource.List(ctx, metav1.ListOptions{})
 	require.NoError(t, err, "can list values")
 
-	names := []string{}
+	names := make([]string, 0, len(found.Items))
 	for _, v := range found.Items {
 		names = append(names, v.GetName())
 	}

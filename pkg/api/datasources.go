@@ -184,6 +184,10 @@ func (hs *HTTPServer) DeleteDataSourceById(c *contextmodel.ReqContext) response.
 
 	hs.Live.HandleDatasourceDelete(c.GetOrgID(), ds.UID)
 
+	// Clear the scope resolution cache for the datasource name to prevent stale name-to-UID mappings
+	nameScope := datasources.ScopeProvider.GetResourceScopeName(ds.Name)
+	hs.AccessControl.InvalidateResolverCache(c.GetOrgID(), nameScope)
+
 	return response.Success("Data source deleted")
 }
 
@@ -270,6 +274,10 @@ func (hs *HTTPServer) DeleteDataSourceByUID(c *contextmodel.ReqContext) response
 
 	hs.Live.HandleDatasourceDelete(c.GetOrgID(), ds.UID)
 
+	// Clear the scope resolution cache for the datasource name to prevent stale name-to-UID mappings
+	nameScope := datasources.ScopeProvider.GetResourceScopeName(ds.Name)
+	hs.AccessControl.InvalidateResolverCache(c.GetOrgID(), nameScope)
+
 	return response.JSON(http.StatusOK, util.DynMap{
 		"message": "Data source deleted",
 		"id":      ds.ID,
@@ -318,6 +326,10 @@ func (hs *HTTPServer) DeleteDataSourceByName(c *contextmodel.ReqContext) respons
 	}
 
 	hs.Live.HandleDatasourceDelete(c.GetOrgID(), dataSource.UID)
+
+	// Clear the scope resolution cache for the datasource name to prevent stale name-to-UID mappings
+	nameScope := datasources.ScopeProvider.GetResourceScopeName(dataSource.Name)
+	hs.AccessControl.InvalidateResolverCache(c.GetOrgID(), nameScope)
 
 	return response.JSON(http.StatusOK, util.DynMap{
 		"message": "Data source deleted",
@@ -514,7 +526,12 @@ func (hs *HTTPServer) UpdateDataSourceByUID(c *contextmodel.ReqContext) response
 		return response.Error(http.StatusBadRequest, "Failed to update datasource", err)
 	}
 
-	ds, err := hs.getRawDataSourceByUID(c.Req.Context(), web.Params(c.Req)[":uid"], c.GetOrgID())
+	urlUID := web.Params(c.Req)[":uid"]
+	if cmd.UID != "" && cmd.UID != urlUID {
+		return response.Error(http.StatusBadRequest, "UID in the payload must match the UID in the URL", nil)
+	}
+
+	ds, err := hs.getRawDataSourceByUID(c.Req.Context(), urlUID, c.GetOrgID())
 	if err != nil {
 		if errors.Is(err, datasources.ErrDataSourceNotFound) {
 			return response.Error(http.StatusNotFound, "Data source not found", nil)
