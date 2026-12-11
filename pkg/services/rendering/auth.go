@@ -10,10 +10,12 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v4"
+	"github.com/grafana/authlib/types"
 
 	"github.com/grafana/grafana/pkg/infra/log"
 	"github.com/grafana/grafana/pkg/infra/metrics"
 	"github.com/grafana/grafana/pkg/infra/remotecache"
+	"github.com/grafana/grafana/pkg/services/apiserver/endpoints/request"
 	"github.com/grafana/grafana/pkg/services/featuremgmt"
 	"github.com/grafana/grafana/pkg/util"
 )
@@ -21,9 +23,10 @@ import (
 const renderKeyPrefix = "render-%s"
 
 type RenderUser struct {
-	OrgID   int64  `json:"org_id"`
-	UserID  int64  `json:"user_id"`
-	OrgRole string `json:"org_role"`
+	OrgID     int64  `json:"org_id"`
+	UserID    int64  `json:"user_id"`
+	OrgRole   string `json:"org_role"`
+	Namespace string `json:"namespace"` // only used for validation
 }
 
 type renderJWT struct {
@@ -31,7 +34,7 @@ type renderJWT struct {
 	jwt.RegisteredClaims
 }
 
-func (rs *RenderingService) GetRenderUser(ctx context.Context, key string) (*RenderUser, bool) {
+func (rs *RenderingService) GetRenderUser(ctx context.Context, key string, orgID int64) (*RenderUser, bool) {
 	var from string
 	start := time.Now()
 
@@ -46,11 +49,27 @@ func (rs *RenderingService) GetRenderUser(ctx context.Context, key string) (*Ren
 		renderUser = rs.getRenderUserFromCache(ctx, key)
 	}
 
-	found := renderUser != nil
-	success := strconv.FormatBool(found)
+	if renderUser == nil {
+		metrics.MRenderingUserLookupSummary.WithLabelValues("false", from).Observe(float64(time.Since(start)))
+		return nil, false
+	}
+
+	// Public asset requests carry the render cookie without an org ID.
+	if orgID == 0 {
+		orgID = renderUser.OrgID
+	}
+
+	namespace := rs.namespacer(orgID)
+	if !types.NamespaceMatches(renderUser.Namespace, namespace) {
+		rs.log.Error("Render user namespace does not match request namespace", "renderUserNamespace", renderUser.Namespace, "requestNamespace", namespace)
+		metrics.MRenderingUserLookupSummary.WithLabelValues("false", from).Observe(float64(time.Since(start)))
+		return nil, false
+	}
+
+	success := strconv.FormatBool(true)
 	metrics.MRenderingUserLookupSummary.WithLabelValues(success, from).Observe(float64(time.Since(start)))
 
-	return renderUser, found
+	return renderUser, true
 }
 
 func (rs *RenderingService) getRenderUserFromJWT(key string) *RenderUser {
@@ -86,12 +105,13 @@ func (rs *RenderingService) getRenderUserFromCache(ctx context.Context, key stri
 	return ru
 }
 
-func setRenderKey(cache *remotecache.RemoteCache, ctx context.Context, opts AuthOpts, renderKey string, expiry time.Duration) error {
+func setRenderKey(cache *remotecache.RemoteCache, ctx context.Context, opts AuthOpts, renderKey string, expiry time.Duration, ns request.NamespaceMapper) error {
 	buf := bytes.NewBuffer(nil)
 	err := gob.NewEncoder(buf).Encode(&RenderUser{
-		OrgID:   opts.OrgID,
-		UserID:  opts.UserID,
-		OrgRole: string(opts.OrgRole),
+		OrgID:     opts.OrgID,
+		UserID:    opts.UserID,
+		OrgRole:   string(opts.OrgRole),
+		Namespace: ns(opts.OrgID),
 	})
 	if err != nil {
 		return err
@@ -100,13 +120,13 @@ func setRenderKey(cache *remotecache.RemoteCache, ctx context.Context, opts Auth
 	return cache.Set(ctx, fmt.Sprintf(renderKeyPrefix, renderKey), buf.Bytes(), expiry)
 }
 
-func generateAndSetRenderKey(cache *remotecache.RemoteCache, ctx context.Context, opts AuthOpts, expiry time.Duration) (string, error) {
+func generateAndSetRenderKey(cache *remotecache.RemoteCache, ctx context.Context, opts AuthOpts, expiry time.Duration, ns request.NamespaceMapper) (string, error) {
 	key, err := util.GetRandomString(32)
 	if err != nil {
 		return "", err
 	}
 
-	err = setRenderKey(cache, ctx, opts, key, expiry)
+	err = setRenderKey(cache, ctx, opts, key, expiry, ns)
 	if err != nil {
 		return "", err
 	}
@@ -120,10 +140,11 @@ type longLivedRenderKeyProvider struct {
 	renderKey   string
 	authOpts    AuthOpts
 	sessionOpts SessionOpts
+	namespacer  request.NamespaceMapper
 }
 
 func (rs *RenderingService) CreateRenderingSession(ctx context.Context, opts AuthOpts, sessionOpts SessionOpts) (Session, error) {
-	renderKey, err := generateAndSetRenderKey(rs.RemoteCacheService, ctx, opts, sessionOpts.Expiry)
+	renderKey, err := generateAndSetRenderKey(rs.RemoteCacheService, ctx, opts, sessionOpts.Expiry, rs.namespacer)
 	if err != nil {
 		return nil, err
 	}
@@ -134,6 +155,7 @@ func (rs *RenderingService) CreateRenderingSession(ctx context.Context, opts Aut
 		cache:       rs.RemoteCacheService,
 		authOpts:    opts,
 		sessionOpts: sessionOpts,
+		namespacer:  rs.namespacer,
 	}, nil
 }
 
@@ -145,13 +167,14 @@ func deleteRenderKey(cache *remotecache.RemoteCache, log log.Logger, ctx context
 }
 
 type perRequestRenderKeyProvider struct {
-	cache     *remotecache.RemoteCache
-	log       log.Logger
-	keyExpiry time.Duration
+	cache      *remotecache.RemoteCache
+	log        log.Logger
+	keyExpiry  time.Duration
+	namespacer request.NamespaceMapper
 }
 
 func (r *perRequestRenderKeyProvider) get(ctx context.Context, opts AuthOpts) (string, error) {
-	return generateAndSetRenderKey(r.cache, ctx, opts, r.keyExpiry)
+	return generateAndSetRenderKey(r.cache, ctx, opts, r.keyExpiry, r.namespacer)
 }
 
 func (r *perRequestRenderKeyProvider) afterRequest(ctx context.Context, _ AuthOpts, renderKey string) {
@@ -160,7 +183,7 @@ func (r *perRequestRenderKeyProvider) afterRequest(ctx context.Context, _ AuthOp
 
 func (r *longLivedRenderKeyProvider) get(ctx context.Context, opts AuthOpts) (string, error) {
 	if r.sessionOpts.RefreshExpiryOnEachRequest {
-		err := setRenderKey(r.cache, ctx, opts, r.renderKey, r.sessionOpts.Expiry)
+		err := setRenderKey(r.cache, ctx, opts, r.renderKey, r.sessionOpts.Expiry, r.namespacer)
 		if err != nil {
 			r.log.Error("Failed to refresh render key", "error", err, "renderKey", r.renderKey)
 		}
@@ -178,9 +201,10 @@ func (r *longLivedRenderKeyProvider) Dispose(ctx context.Context) {
 }
 
 type jwtRenderKeyProvider struct {
-	log       log.Logger
-	authToken []byte
-	keyExpiry time.Duration
+	log        log.Logger
+	authToken  []byte
+	keyExpiry  time.Duration
+	namespacer request.NamespaceMapper
 }
 
 func (j *jwtRenderKeyProvider) get(_ context.Context, opts AuthOpts) (string, error) {
@@ -191,9 +215,10 @@ func (j *jwtRenderKeyProvider) get(_ context.Context, opts AuthOpts) (string, er
 func (j *jwtRenderKeyProvider) buildJWTClaims(opts AuthOpts) renderJWT {
 	return renderJWT{
 		RenderUser: &RenderUser{
-			OrgID:   opts.OrgID,
-			UserID:  opts.UserID,
-			OrgRole: string(opts.OrgRole),
+			OrgID:     opts.OrgID,
+			UserID:    opts.UserID,
+			OrgRole:   string(opts.OrgRole),
+			Namespace: j.namespacer(opts.OrgID),
 		},
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(time.Now().UTC().Add(j.keyExpiry)),

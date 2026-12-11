@@ -110,7 +110,7 @@ func TestRender_Authenticate(t *testing.T) {
 			ctrl := gomock.NewController(t)
 			defer ctrl.Finish()
 			renderService := rendering.NewMockService(ctrl)
-			renderService.EXPECT().GetRenderUser(gomock.Any(), tt.renderKey).Return(tt.expectedRenderUsr, tt.expectedRenderUsr != nil)
+			renderService.EXPECT().GetRenderUser(gomock.Any(), tt.renderKey, gomock.Any()).Return(tt.expectedRenderUsr, tt.expectedRenderUsr != nil)
 
 			c := ProvideRender(renderService)
 			identity, err := c.Authenticate(context.Background(), tt.req)
