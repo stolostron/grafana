@@ -9,6 +9,7 @@ import (
 	"github.com/golang-jwt/jwt/v4"
 	"github.com/stretchr/testify/require"
 
+	claims "github.com/grafana/authlib/types"
 	"github.com/grafana/grafana/pkg/infra/log"
 )
 
@@ -16,13 +17,14 @@ func TestRenderingService_GetRenderUserFromJWT(t *testing.T) {
 	const authToken = "render-secret"
 
 	j := &jwtRenderKeyProvider{
-		authToken: []byte(authToken),
-		log:       log.NewNopLogger(),
+		authToken:  []byte(authToken),
+		log:        log.NewNopLogger(),
+		namespacer: claims.OrgNamespaceFormatter,
 	}
 
 	assertNotAuthenticated := func(t *testing.T, key string) {
 		t.Helper()
-		user, found := j.validate(t.Context(), key)
+		user, found := j.validate(t.Context(), key, 1)
 		require.False(t, found)
 		require.Nil(t, user)
 	}
@@ -30,19 +32,20 @@ func TestRenderingService_GetRenderUserFromJWT(t *testing.T) {
 	t.Run("returns render user from valid token", func(t *testing.T) {
 		key := mustSignRenderJWT(t, authToken, renderJWT{
 			RenderUser: &RenderUser{
-				OrgID:   1,
-				UserID:  2,
-				OrgRole: "Viewer",
+				OrgID:     1,
+				UserID:    2,
+				OrgRole:   "Viewer",
+				Namespace: claims.OrgNamespaceFormatter(1),
 			},
 			RegisteredClaims: jwt.RegisteredClaims{
 				ExpiresAt: jwt.NewNumericDate(time.Now().UTC().Add(time.Hour)),
 			},
 		})
 
-		renderUser, found := j.validate(t.Context(), key)
+		renderUser, found := j.validate(t.Context(), key, 1)
 		require.True(t, found)
 		require.NotNil(t, renderUser)
-		require.Equal(t, &RenderUser{OrgID: 1, UserID: 2, OrgRole: "Viewer"}, renderUser)
+		require.Equal(t, &RenderUser{OrgID: 1, UserID: 2, OrgRole: "Viewer", Namespace: claims.OrgNamespaceFormatter(1)}, renderUser)
 	})
 
 	t.Run("returns nil when render user is null", func(t *testing.T) {
