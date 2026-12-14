@@ -31,7 +31,9 @@ COPY .citools .citools
 COPY stolostron-patches stolostron-patches
 RUN git apply ./stolostron-patches/*
 
-RUN CGO_ENABLED=1 GO_BUILD_TAGS=strictfipsruntime make build-go
+# Go 1.27 selects FIPS 140 through the native module; no CGO or
+# strictfipsruntime build tag is needed.
+RUN GOFIPS140=v1.26.0 make build-go
 
 # Need to copy the generated binaries to a non-platform specific location to handle
 # s390x builds for example
