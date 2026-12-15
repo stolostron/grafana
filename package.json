@@ -98,7 +98,7 @@
     "@grafana/test-utils": "workspace:*",
     "@manypkg/get-packages": "^3.0.0",
     "@npmcli/package-json": "^6.0.0",
-    "@playwright/test": "1.56.1",
+    "@playwright/test": "^1.66.0",
     "@react-types/shared": "3.31.0",
     "@rsdoctor/webpack-plugin": "^1.0.0",
     "@rtk-query/codegen-openapi": "^2.0.0",
