@@ -186,17 +186,48 @@ func isFieldCaps(url string) bool {
 	return strings.HasSuffix(url, "/_field_caps") || url == "_field_caps"
 }
 
+func isMapping(url string) bool {
+	return strings.HasSuffix(url, "/_mapping") || url == "_mapping"
+}
+
+// isAllowedResourcePath reports whether path is one of the resource calls
+// this plugin actually issues:
+//   - empty string for fetching db version
+//   - <index>/_mapping or _mapping for fetching index mappings
+//   - <index>/_field_caps or _field_caps for fetching field capabilities
+//   - _msearch for executing getTerms queries
+//
+// Rejects any "." or ".." segment and any "%" in the path portion (before
+// the query string, if any). The "." /".." check matters because
+// createElasticsearchURL joins this path onto the datasource's configured
+// base URL with path.Join, which silently collapses "..": a path like
+// "../otherindex/_mapping" still ends in "/_mapping" (passing the suffix
+// check below) but resolves to a completely different index once joined,
+// escaping whatever index/tenant the base URL was meant to scope this
+// datasource to. The "%" check mirrors azure-monitor's rationale: a
+// literal "%" surviving Go's own single percent-decode can only be an
+// escaped escape, which risks being decoded a second time by whatever is
+// on the other end -- Elasticsearch itself, in our case.
+func isAllowedResourcePath(reqPath string) bool {
+	rawPath := reqPath
+	if i := strings.IndexByte(rawPath, '?'); i >= 0 {
+		rawPath = rawPath[:i]
+	}
+	if strings.Contains(rawPath, "%") {
+		return false
+	}
+	for _, segment := range strings.Split(rawPath, "/") {
+		if segment == "." || segment == ".." {
+			return false
+		}
+	}
+
+	return rawPath == "" || isFieldCaps(rawPath) || rawPath == "_msearch" || isMapping(rawPath)
+}
+
 func (s *Service) CallResource(ctx context.Context, req *backend.CallResourceRequest, sender backend.CallResourceResponseSender) error {
 	logger := s.logger.FromContext(ctx)
-	// allowed paths for resource calls:
-	// - empty string for fetching db version
-	// - /_mapping for fetching index mapping, e.g. requests going to `index/_mapping`
-	// - /_field_caps for fetching field capabilities, e.g. requests going to `index/_field_caps`
-	// - _msearch for executing getTerms queries
-	// - _mapping for fetching "root" index mappings
-	// - _field_caps for fetching "root" field capabilities
-	if req.Path != "" && !isFieldCaps(req.Path) && req.Path != "_msearch" &&
-		!strings.HasSuffix(req.Path, "/_mapping") && req.Path != "_mapping" {
+	if !isAllowedResourcePath(req.Path) {
 		logger.Error("Invalid resource path", "path", req.Path)
 		return fmt.Errorf("invalid resource URL: %s", req.Path)
 	}
