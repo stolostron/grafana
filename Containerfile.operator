@@ -36,7 +36,7 @@ RUN CGO_ENABLED=1 go run build.go -cgo-enabled=1 -build-tags=strictfipsruntime b
 
 # Need to copy the generated binaries to a non-platform specific location to handle
 # s390x builds for example
-RUN cp ./bin/linux-$(go env GOARCH)/grafana* /usr/bin/
+RUN cp ./bin/linux/$(go env GOARCH)/grafana* /usr/bin/
 
 # Final container
 FROM registry.access.redhat.com/ubi9/ubi-minimal:latest

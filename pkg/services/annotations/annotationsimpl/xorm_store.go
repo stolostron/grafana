@@ -182,12 +182,12 @@ func (r *xormRepositoryImpl) AddMany(ctx context.Context, items []annotations.It
 			return err
 		}
 
-		for i, item := range hasTags {
+		for i := range hasTags {
+			item := &hasTags[i]
 			if _, err := sess.Table("annotation").Insert(item); err != nil {
 				return err
 			}
-			itemWithID := &hasTags[i]
-			if err := r.ensureTags(ctx, itemWithID.ID, itemWithID.Tags); err != nil {
+			if err := r.ensureTags(ctx, item.ID, item.Tags); err != nil {
 				return err
 			}
 		}
@@ -290,7 +290,7 @@ func (r *xormRepositoryImpl) ensureTags(ctx context.Context, annotationID int64,
 		}
 
 		if len(tagsDelete) != 0 {
-			if _, err := sess.MustCols("annotation_id", "tag_id").In("tag_id", tagsDelete).Delete(annotationTag{AnnotationID: annotationID}); err != nil {
+			if _, err := sess.MustCols("annotation_id").In("tag_id", tagsDelete).Delete(annotationTag{AnnotationID: annotationID}); err != nil {
 				return err
 			}
 		}
@@ -571,7 +571,7 @@ func (r *xormRepositoryImpl) GetTags(ctx context.Context, query annotations.Tags
 		}
 
 		var sql bytes.Buffer
-		params := make([]interface{}, 0)
+		params := make([]interface{}, 0) //nolint:prealloc
 		tagKey := `tag.` + r.db.GetDialect().Quote("key")
 		tagValue := `tag.` + r.db.GetDialect().Quote("value")
 

@@ -110,11 +110,11 @@ func (s *Service) RunQuery(ctx context.Context, req *backend.QueryDataRequest, d
 	}
 
 	for _, f := range frames {
-		if resp, ok := result.Responses[f.Name]; ok {
+		if resp, ok := result.Responses[f.RefID]; ok {
 			resp.Frames = append(resp.Frames, f)
-			result.Responses[f.Name] = resp
+			result.Responses[f.RefID] = resp
 		} else {
-			result.Responses[f.Name] = backend.DataResponse{
+			result.Responses[f.RefID] = backend.DataResponse{
 				Frames: data.Frames{f},
 			}
 		}
@@ -216,7 +216,15 @@ func (s *Service) toDataFrames(response *http.Response, refId string) (frames da
 		tags := make(map[string]string)
 		for name, value := range series.Tags {
 			if name == "name" {
-				value = series.Target
+				// Metrictank sets tags["name"] to the full internal series key
+				// (e.g. "cpu.usage;env=prod;host=web01") rather than just the
+				// base metric name. Strip everything from the first ';' so that
+				// transformations like joinByLabels(value:'name') work correctly.
+				target := series.Target
+				if idx := strings.IndexByte(target, ';'); idx != -1 {
+					target = target[:idx]
+				}
+				value = target
 			}
 			switch value := value.(type) {
 			case string:
@@ -226,10 +234,12 @@ func (s *Service) toDataFrames(response *http.Response, refId string) (frames da
 			}
 		}
 
-		frames = append(frames, data.NewFrame("",
+		frame := data.NewFrame("",
 			data.NewField("time", nil, timeVector),
 			data.NewField("value", tags, values).SetConfig(&data.FieldConfig{DisplayNameFromDS: series.Target})).SetMeta(
-			&data.FrameMeta{Type: data.FrameTypeTimeSeriesMulti}))
+			&data.FrameMeta{Type: data.FrameTypeTimeSeriesMulti})
+		frame.RefID = refId
+		frames = append(frames, frame)
 
 		s.logger.Debug("Graphite response", "target", series.Target, "datapoints", len(series.DataPoints))
 	}
